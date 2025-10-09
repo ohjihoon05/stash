@@ -64,3 +64,31 @@ node_modules
 dist
 .DS_Store
 /.local*
+
+####
+# Subtitle API
+####
+
+# Claude Code settings
+.claude/
+
+# Logs
+subtitle_api.log
+*.log
+
+# Generated files
+docker/production/generated/
+
+# Database files
+docker/production/config/*.sqlite*
+docker/production/config/*.db*
+
+# Backup files
+docker/production/config/*.yml.*.2*
+
+# Plugins (managed separately)
+docker/production/config/plugins/
+
+# Test/temporary files
+docker/production/config/subtitle_api_docker.py
+*.yml
