@@ -91,4 +91,13 @@ docker/production/config/plugins/
 
 # Test/temporary files
 docker/production/config/subtitle_api_docker.py
-*.yml
+
+# Secrets & local runtime config (NEVER commit — contains jwt/session keys and local paths)
+.env
+docker/production/config/config.yml
+docker/production/config/config.yml.*
+!docker/production/config/config.yml.example
+
+# Python bytecode
+__pycache__/
+*.pyc

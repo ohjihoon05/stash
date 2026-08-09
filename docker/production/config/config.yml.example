@@ -1,0 +1,59 @@
+# Template for docker/production/config/config.yml.
+# The real config.yml is gitignored (contains jwt_secret_key / session_store_key).
+# Stash generates the secret keys on first run — leave the placeholders alone.
+blobs_path: /blobs
+cache: /cache
+calculate_md5: false
+create_image_clip_from_videos: false
+customJavascript: /root/.stash/custom.js
+dangerous_allow_public_without_auth: "false"
+database: /root/.stash/stash-go.sqlite
+gallery_cover_regex: (poster|cover|folder|board)\.[^\.]+$
+generated: /generated
+host: 0.0.0.0
+javascriptenabled: true
+jwt_secret_key: <generated-on-first-run>
+menu_items:
+    - scenes
+    - images
+    - groups
+    - markers
+    - galleries
+    - performers
+    - studios
+    - tags
+metadata: /metadata
+no_proxy: localhost,127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12
+nobrowser: true
+notifications_enabled: true
+parallel_tasks: 1
+plugins:
+    package_sources:
+        - localpath: community
+          name: Community (stable)
+          url: https://stashapp.github.io/CommunityScripts/stable/index.yml
+        - localpath: Valkyr-JS
+          name: Valkyr-JS
+          url: https://valkyr-js.github.io/stash-plugins/index.yml
+plugins_path: /root/.stash/plugins
+port: 9090
+preview_audio: true
+scrapers:
+    package_sources:
+        - localpath: community
+          name: Community (stable)
+          url: https://stashapp.github.io/CommunityScrapers/stable/index.yml
+scrapers_path: /root/.stash/scrapers
+sequential_scanning: false
+session_store_key: <generated-on-first-run>
+stash:
+    - excludeimage: false
+      excludevideo: false
+      path: /data
+theme_color: '#202b33'
+video_file_naming_algorithm: OSHASH
+write_image_thumbnails: true
+
+# NOTE: do NOT add a `security.csp` block here — Stash does not read that key.
+# CSP allowances for the subtitle API live in
+# plugins/whisper-subtitle/whisper-subtitle.yml under `ui.csp.connect-src`.
