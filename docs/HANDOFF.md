@@ -112,6 +112,25 @@ del "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Stash Subtitle API.
 9. `auto_tag_extractor.py`: 기본 **dry-run**으로 변경 (`--apply`시만 DB 쓰기), GraphQL 에러 가드,
    포트 9090. ⚠️ 휴리스틱 파서가 쓰레기 Performer를 만들 수 있으므로 **pathParser 플러그인 사용 권장** (deprecated 예정).
 
+### 운영 이벤트 (2026-08-09, 같은 날)
+
+- **DB 스키마 마이그레이션 72 → 75 수행.** 컨테이너 재생성 시 `stashapp/stash:latest`의
+  더 새로운 이미지가 적용되면서 `NEEDS_MIGRATION` 상태가 됨 (이 상태에서는 DB가 안 열려
+  findScenes 등 GraphQL이 nil 패닉). 백업 2벌 생성 후 GraphQL `migrate` 뮤테이션으로 완료:
+  - `docker/production/config/stash-go.sqlite.pre-migration-backup-20260809` (수동)
+  - `docker/production/config/stash-go.sqlite.schema72.backup` (migrate가 생성)
+  - 문제 시 롤백: 컨테이너 중지 → 백업을 `stash-go.sqlite`로 복원 → 구버전 이미지 태그로 고정
+  - ⚠️ `latest` 태그 사용 중이므로 재생성 때마다 같은 일이 생길 수 있음. 안정 운영을 원하면
+    compose의 이미지를 특정 버전 태그로 고정할 것.
+- **자동시작 정본 등록 완료**: 사용자 수준 스케줄드 태스크 `StashSubtitleAPIMonitor`
+  (로그온 시 `monitor_subtitle_api.ps1`) 등록, 시작 폴더의 레거시 `Stash Subtitle API.lnk` 제거.
+  다른 레거시 등록은 없음을 확인.
+- 스테일 씬 발견: 일부 씬(예: 447, 391)의 파일이 디스크에서 삭제된 상태 —
+  Settings → Tasks → **Clean** 실행해 DB 정리 권장 (Scan은 자막 생성 완료 시 자동 수행됨).
+- **E2E 검증 성공** (씬 570, 18.4분 영상): `/scene/570` 트리거 → 큐 처리 → Whisper 전사
+  (약 3분 소요, CPU/base 모델) → `Scene02.en.srt` 생성 → Stash 스캔 자동 트리거 →
+  씬에 `en/srt` 캡션 등록 확인. 파이프라인 전 구간 정상.
+
 ### P2 — 정리
 
 10. 루트 35MB `subtitle_api.log` 삭제, 유령 디렉토리 `config/`(구버전 custom.js) 삭제,
