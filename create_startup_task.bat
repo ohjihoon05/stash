@@ -1,26 +1,35 @@
 @echo off
-REM Create Windows Task Scheduler task to run subtitle API at startup
-REM Run this script as Administrator
+REM CANONICAL auto-start setup for the Subtitle API.
+REM Registers ONE scheduled task that runs monitor_subtitle_api.ps1 at logon;
+REM the monitor starts subtitle_api.py and restarts it if it dies.
+REM
+REM Before running this, make sure the legacy mechanisms are removed:
+REM   schtasks /delete /tn "StashSubtitleAPIMonitor" /f
+REM   schtasks /delete /tn "Stash Subtitle API AutoStart" /f
+REM   del "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Stash Subtitle API.lnk"
 
-echo Creating Windows Task Scheduler task for Subtitle API auto-start...
+set SCRIPT_PATH=%~dp0monitor_subtitle_api.ps1
+set TASK_NAME=StashSubtitleAPIMonitor
+
+echo Creating Windows Task Scheduler task for Subtitle API monitor...
 
 schtasks /create ^
-    /tn "Stash Subtitle API AutoStart" ^
-    /tr "C:\Users\ohjh\stash\auto_start_subtitle_api.bat" ^
+    /tn "%TASK_NAME%" ^
+    /tr "powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%SCRIPT_PATH%\"" ^
     /sc onlogon ^
-    /rl highest ^
     /f
 
 if %ERRORLEVEL% EQU 0 (
     echo.
-    echo ✓ Task created successfully!
-    echo   Subtitle API will now start automatically when you log in.
+    echo SUCCESS: Auto-start configured
+    echo Task Name: %TASK_NAME%
     echo.
-    echo To test, run: auto_start_subtitle_api.bat
+    echo The subtitle API monitor will start automatically when you log in.
+    echo To disable: schtasks /delete /tn "%TASK_NAME%" /f
 ) else (
     echo.
-    echo ✗ Failed to create task. Please run this script as Administrator.
-    echo   Right-click and select "Run as administrator"
+    echo ERROR: Failed to create scheduled task.
+    echo Please run this script as Administrator.
 )
 
 pause

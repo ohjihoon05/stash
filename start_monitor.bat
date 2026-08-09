@@ -1,0 +1,3 @@
+@echo off
+echo Starting Subtitle API Monitor...
+powershell -ExecutionPolicy Bypass -File "%~dp0monitor_subtitle_api.ps1"
