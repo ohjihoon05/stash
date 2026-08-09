@@ -1,0 +1,381 @@
+openapi: 3.0.3
+info:
+  title: AI Tagger Server API
+  description: |
+    AI model inference server for automated image and video tagging.
+    Designed for integration with Stash AI Tagger plugin.
+  version: 1.0.0
+  contact:
+    name: AI Tagger Server
+    url: https://github.com/stashapp/stash
+
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+
+tags:
+  - name: inference
+    description: Image/video tagging operations
+  - name: health
+    description: Server health and status
+
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      description: Returns server status and configuration
+      tags:
+        - health
+      responses:
+        '200':
+          description: Server is operational
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerStatus'
+              example:
+                status: ready
+                model_loaded: true
+                model_name: wd-vit-large-tagger-v3
+                device: cuda
+                gpu_name: NVIDIA GeForce GTX 1080
+                version: 1.0.0
+                queue_size: 3
+                max_queue_size: 100
+        '503':
+          description: Server unavailable (model not loaded)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /tag:
+    post:
+      summary: Tag image or video
+      description: |
+        Submit media file for AI tagging. Supports both asynchronous (default)
+        and synchronous modes via query parameter.
+      tags:
+        - inference
+      parameters:
+        - name: sync
+          in: query
+          description: Enable synchronous processing (blocks until complete)
+          required: false
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaggingRequest'
+            example:
+              task_id: 550e8400-e29b-41d4-a716-446655440000
+              file_path: D:/Util/test_image.jpg
+              file_type: image
+              model: wd14
+              threshold: 0.35
+              max_tags: 50
+      responses:
+        '200':
+          description: Synchronous mode - inference complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaggingResponse'
+        '202':
+          description: Asynchronous mode - task queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  task_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [queued]
+                  queue_position:
+                    type: integer
+              example:
+                task_id: 550e8400-e29b-41d4-a716-446655440000
+                status: queued
+                queue_position: 5
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Queue full - retry later
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: QUEUE_FULL
+                message: Request queue at capacity (100/100)
+                details:
+                  max_queue_size: 100
+                  retry_after_seconds: 10
+
+  /status/{task_id}:
+    get:
+      summary: Get task status
+      description: Poll for inference result in asynchronous mode
+      tags:
+        - inference
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          description: Task UUID returned from POST /tag
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Task found (may be processing or complete)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TaggingResponse'
+                  - type: object
+                    properties:
+                      task_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [processing]
+                      estimated_time_remaining_ms:
+                        type: integer
+              examples:
+                processing:
+                  value:
+                    task_id: 550e8400-e29b-41d4-a716-446655440000
+                    status: processing
+                    estimated_time_remaining_ms: 2500
+                complete:
+                  value:
+                    task_id: 550e8400-e29b-41d4-a716-446655440000
+                    status: success
+                    tags:
+                      - name: 1girl
+                        category: general
+                        confidence: 0.985
+                    model_used: wd-vit-large-tagger-v3
+                    inference_time_ms: 127
+        '404':
+          description: Task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: TASK_NOT_FOUND
+                message: No task found with ID 550e8400-e29b-41d4-a716-446655440000
+
+  /models:
+    get:
+      summary: List available models
+      description: Returns list of supported AI models and their status
+      tags:
+        - health
+      responses:
+        '200':
+          description: Available models
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        status:
+                          type: string
+                          enum: [loaded, available, unavailable]
+                        device:
+                          type: string
+                          enum: [cuda, cpu]
+                        size_mb:
+                          type: integer
+              example:
+                models:
+                  - name: wd14
+                    status: loaded
+                    device: cuda
+                    size_mb: 600
+                  - name: clip
+                    status: available
+                    device: cpu
+                    size_mb: 350
+
+components:
+  schemas:
+    TaggingRequest:
+      type: object
+      required:
+        - task_id
+        - file_type
+      properties:
+        task_id:
+          type: string
+          format: uuid
+          description: Unique identifier for request tracking
+        file_path:
+          type: string
+          description: Absolute path to media file (mutually exclusive with file_data)
+        file_data:
+          type: string
+          format: byte
+          description: Base64-encoded file content (mutually exclusive with file_path)
+        file_type:
+          type: string
+          enum: [image, video]
+          description: Media type
+        model:
+          type: string
+          enum: [wd14, clip]
+          default: wd14
+          description: AI model to use for inference
+        threshold:
+          type: number
+          format: float
+          minimum: 0.0
+          maximum: 1.0
+          default: 0.35
+          description: Minimum confidence threshold for returned tags
+        max_tags:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 50
+          description: Maximum number of tags to return
+      oneOf:
+        - required: [file_path]
+        - required: [file_data]
+
+    TaggingResponse:
+      type: object
+      required:
+        - task_id
+        - status
+        - model_used
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [success, error, processing]
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tag'
+          description: Detected tags (required if status=success)
+        model_used:
+          type: string
+          description: Model that performed inference
+        inference_time_ms:
+          type: integer
+          minimum: 0
+          description: Inference duration in milliseconds
+        error_message:
+          type: string
+          description: Error details (required if status=error)
+
+    Tag:
+      type: object
+      required:
+        - name
+        - category
+        - confidence
+      properties:
+        name:
+          type: string
+          description: Tag label
+        category:
+          type: string
+          enum: [general, character, artist, copyright, meta]
+          description: Tag classification (WD14-specific)
+        confidence:
+          type: number
+          format: float
+          minimum: 0.0
+          maximum: 1.0
+          description: Model confidence score
+        aliases:
+          type: array
+          items:
+            type: string
+          description: Alternative tag names
+
+    ServerStatus:
+      type: object
+      required:
+        - status
+        - model_loaded
+        - device
+        - version
+        - queue_size
+        - max_queue_size
+      properties:
+        status:
+          type: string
+          enum: [ready, loading, error]
+        model_loaded:
+          type: boolean
+        model_name:
+          type: string
+        device:
+          type: string
+          enum: [cuda, cpu]
+        gpu_name:
+          type: string
+          description: GPU model name (if using CUDA)
+        version:
+          type: string
+          pattern: '^\d+\.\d+\.\d+$'
+          description: Server version (semver)
+        queue_size:
+          type: integer
+          minimum: 0
+        max_queue_size:
+          type: integer
+          minimum: 1
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum:
+            - MODEL_LOAD_ERROR
+            - INVALID_FILE
+            - QUEUE_FULL
+            - INFERENCE_TIMEOUT
+            - GPU_ERROR
+            - FILE_NOT_FOUND
+            - TASK_NOT_FOUND
+        message:
+          type: string
+        task_id:
+          type: string
+          format: uuid
+        details:
+          type: object
+          additionalProperties: true
