@@ -130,6 +130,13 @@ del "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Stash Subtitle API.
 - **E2E 검증 성공** (씬 570, 18.4분 영상): `/scene/570` 트리거 → 큐 처리 → Whisper 전사
   (약 3분 소요, CPU/base 모델) → `Scene02.en.srt` 생성 → Stash 스캔 자동 트리거 →
   씬에 `en/srt` 캡션 등록 확인. 파이프라인 전 구간 정상.
+- **Clean 실행 완료**: dry-run으로 230개 스테일 파일 항목 확인 후 실제 Clean 수행.
+  `/data/10` 신규 파일 704개 스캔 반영 포함, 최종 씬 319개.
+- **pathParser 업스트림 버그 로컬 패치**: `plugins/community/pathParser/pathParser.js`의
+  `getId()`가 `var` 없이 `id`에 할당해 strict mode에서 `ReferenceError` 발생 → `var id` 선언 추가.
+  (플러그인 디렉토리는 gitignore라 커밋에 없음 — **플러그인 업데이트 시 패치가 덮어써질 수 있음**.
+  증상 재발 시 같은 수정 재적용.) 현재 "No rule matches id" 로그는 규칙 미설정 상태의 정상 메시지 —
+  Settings → Plugins → Path Parser에서 파일명 규칙 설정 후 testRules 태스크로 미리보기 검증할 것.
 
 ### P2 — 정리
 
