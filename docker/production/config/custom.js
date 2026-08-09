@@ -1,4 +1,4 @@
-// Stash Custom JS - Video.js Integrated Subtitle Buttons
+// Stash Custom JS - Video.js Integrated Subtitle Button with Progress
 (function() {
     'use strict';
 
@@ -7,7 +7,9 @@
 
     console.log('[Subtitle Gen] Script loaded');
 
-    function addSubtitleButtons() {
+    let progressInterval = null;
+
+    function addSubtitleButton() {
         const sceneIdMatch = window.location.pathname.match(/\/scenes\/(\d+)/);
         if (!sceneIdMatch) return;
 
@@ -45,46 +47,233 @@
             await generateSubtitles(sceneId, genButton, genIcon);
         });
 
-        // 🇰🇷 Korean Translation Button
-        const krContainer = document.createElement('div');
-        krContainer.id = 'vjs-korean-translate-button';
-        krContainer.className = 'vjs-menu-button vjs-menu-button-popup vjs-control vjs-button';
+        console.log('[Subtitle Gen] Button added for scene', sceneId);
+    }
 
-        const krButton = document.createElement('button');
-        krButton.className = 'vjs-menu-button vjs-menu-button-popup vjs-button';
-        krButton.type = 'button';
-        krButton.title = 'Translate subtitles to Korean';
+    function createProgressBar(videoPlayer) {
+        // Remove existing progress bar if any
+        const existing = document.getElementById('subtitle-progress-overlay');
+        if (existing) existing.remove();
 
-        const krIcon = document.createElement('span');
-        krIcon.className = 'vjs-icon-placeholder';
-        krIcon.style.cssText = `font-family: VideoJS; font-size: 1.5em; line-height: 1.67;`;
-        krIcon.textContent = '🇰🇷';
+        const overlay = document.createElement('div');
+        overlay.id = 'subtitle-progress-overlay';
+        overlay.style.cssText = `
+            position: absolute;
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(10px);
+            border-radius: 8px;
+            padding: 12px 16px;
+            min-width: 300px;
+            max-width: 400px;
+            z-index: 10000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        `;
 
-        krButton.appendChild(krIcon);
-        krContainer.appendChild(krButton);
-        genContainer.parentNode.insertBefore(krContainer, genContainer.nextSibling);
+        overlay.innerHTML = `
+            <div style="color: #fff; font-size: 12px; font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
+                <span>🎬 자막 생성 중...</span>
+                <span id="progress-percent" style="color: #667eea; font-size: 14px; font-weight: 700;">0%</span>
+            </div>
+            <div style="background: rgba(255,255,255,0.1); border-radius: 6px; height: 6px; overflow: hidden;">
+                <div id="progress-bar" style="background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); height: 100%; width: 0%; transition: width 0.3s ease; border-radius: 6px;"></div>
+            </div>
+            <div id="progress-message" style="color: rgba(255,255,255,0.7); font-size: 11px; margin-top: 6px; line-height: 1.4;"></div>
+        `;
 
-        krButton.addEventListener('click', async (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            await translateToKorean(sceneId, krButton, krIcon);
-        });
+        videoPlayer.appendChild(overlay);
+        return overlay;
+    }
 
-        console.log('[Subtitle Gen] Buttons added for scene', sceneId);
+    async function checkAPIHealth() {
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
+
+            const response = await fetch(`${API_URL}/health`, {
+                method: 'GET',
+                mode: 'cors',
+                signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+
+            if (response.ok) {
+                const data = await response.json();
+                console.log('[API Health] ✅', data);
+                return true;
+            }
+
+            console.warn('[API Health] Server responded but not OK:', response.status);
+            return false;
+        } catch (error) {
+            if (error.name === 'AbortError') {
+                console.error('[API Health] ⏱️ Timeout - Server not responding within 5 seconds');
+            } else {
+                console.error('[API Health] ❌ Check failed:', error.message);
+            }
+            return false;
+        }
+    }
+
+    async function pollProgress(sceneId, button, iconSpan) {
+        const MAX_RETRIES = 3;
+        const RETRY_DELAY = 1000; // 1 second
+        let retryCount = 0;
+
+        try {
+            const overlay = document.getElementById('subtitle-progress-overlay');
+            if (!overlay) {
+                console.warn('[Progress Poll] Overlay removed, stopping poll');
+                return false;
+            }
+
+            const progressBar = document.getElementById('progress-bar');
+            const progressPercent = document.getElementById('progress-percent');
+            const progressMessage = document.getElementById('progress-message');
+
+            // Retry loop for transient network errors
+            while (retryCount < MAX_RETRIES) {
+                try {
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 8000); // 8 second timeout
+
+                    const response = await fetch(`${API_URL}/queue/status?t=${Date.now()}`, {
+                        method: 'GET',
+                        mode: 'cors',
+                        headers: {
+                            'Accept': 'application/json'
+                        },
+                        signal: controller.signal
+                    });
+
+                    clearTimeout(timeoutId);
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+
+                    const data = await response.json();
+
+                    // Successfully fetched data - reset retry counter
+                    retryCount = 0;
+
+                    // Update progress UI
+                    if (data.is_processing && data.current_job && data.current_job.scene_id === sceneId) {
+                        const progress = data.progress || 0;
+                        progressBar.style.width = progress + '%';
+                        progressPercent.textContent = progress + '%';
+                        progressMessage.textContent = data.status_message || 'Processing...';
+                        progressMessage.style.color = 'rgba(255,255,255,0.7)';
+                        return true; // Continue polling
+                    } else if (!data.is_processing && data.progress === 0) {
+                        // Check if we completed
+                        if (progressBar.style.width !== '0%') {
+                            // Completed
+                            progressBar.style.width = '100%';
+                            progressPercent.textContent = '100%';
+                            progressMessage.textContent = '✅ 완료! 페이지를 새로고침하세요.';
+                            progressMessage.style.color = '#4ade80';
+
+                            setTimeout(() => {
+                                overlay.remove();
+                                button.disabled = false;
+                                iconSpan.textContent = '🔊';
+                                button.title = 'Generate subtitles using Whisper AI';
+                            }, 3000);
+
+                            return false; // Stop polling
+                        } else {
+                            return true; // Continue polling - not started yet
+                        }
+                    } else {
+                        return true; // Continue polling
+                    }
+
+                } catch (fetchError) {
+                    retryCount++;
+
+                    if (fetchError.name === 'AbortError') {
+                        console.warn(`[Progress Poll] ⏱️ Timeout (attempt ${retryCount}/${MAX_RETRIES})`);
+                    } else {
+                        console.warn(`[Progress Poll] 🔄 Retry ${retryCount}/${MAX_RETRIES}:`, fetchError.message);
+                    }
+
+                    // Show retry attempt to user
+                    if (progressMessage) {
+                        progressMessage.textContent = `⏳ 재시도 중... (${retryCount}/${MAX_RETRIES})`;
+                        progressMessage.style.color = '#fbbf24';
+                    }
+
+                    if (retryCount >= MAX_RETRIES) {
+                        throw fetchError; // Max retries exceeded
+                    }
+
+                    // Wait before retry
+                    await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+                }
+            }
+
+        } catch (error) {
+            console.error('[Progress Poll] ❌ Fatal Error:', error);
+
+            // Show user-friendly error message
+            const progressMessage = document.getElementById('progress-message');
+            if (progressMessage) {
+                progressMessage.innerHTML = '⚠️ API 연결 실패<br><small>subtitle_api.py 서버 상태를 확인하세요</small>';
+                progressMessage.style.color = '#ff6b6b';
+                progressMessage.style.fontSize = '11px';
+            }
+
+            // Change button to error state
+            iconSpan.textContent = '❌';
+            button.title = 'API connection failed - check server status';
+
+            // Auto-clear error after 5 seconds
+            setTimeout(() => {
+                const overlay = document.getElementById('subtitle-progress-overlay');
+                if (overlay) overlay.remove();
+                button.disabled = false;
+                iconSpan.textContent = '🔊';
+                button.title = 'Generate subtitles using Whisper AI';
+            }, 5000);
+
+            return false; // Stop polling on fatal error
+        }
     }
 
     async function generateSubtitles(sceneId, button, iconSpan) {
         const originalIcon = iconSpan.textContent;
 
         try {
+            // Proactive health check before starting
+            console.log('[Subtitle Gen] Checking API health...');
+            const isHealthy = await checkAPIHealth();
+
+            if (!isHealthy) {
+                alert('⚠️ Subtitle API 서버가 응답하지 않습니다.\n\n' +
+                      '해결 방법:\n' +
+                      '1. subtitle_api.py가 실행 중인지 확인\n' +
+                      '2. 포트 5000이 사용 가능한지 확인\n' +
+                      '3. http://localhost:5000/health 접속 테스트');
+                return;
+            }
+
+            console.log('[Subtitle Gen] API health check passed ✅');
+
             button.disabled = true;
             iconSpan.textContent = '⏳';
 
+            // Trigger subtitle generation via image request (CORS-free method)
             const img = new Image();
             img.style.display = 'none';
             img.src = `${API_URL}/scene/${sceneId}?language=en&model=base&t=${Date.now()}`;
             document.body.appendChild(img);
 
+            // Clean up image element
             setTimeout(() => {
                 if (img.parentNode) img.parentNode.removeChild(img);
             }, 1000);
@@ -92,57 +281,29 @@
             iconSpan.textContent = '🔄';
             button.title = 'Generating...';
 
-            alert('✅ 자막 생성 시작!\n\n5-10분 소요됩니다.\n완료 후 페이지를 새로고침하세요.');
+            // Create progress bar overlay
+            const videoPlayer = document.getElementById('VideoJsPlayer');
+            if (videoPlayer) {
+                createProgressBar(videoPlayer);
 
-            setTimeout(() => {
-                button.disabled = false;
-                iconSpan.textContent = originalIcon;
-                button.title = 'Generate subtitles using Whisper AI';
-            }, 3000);
+                // Start polling progress
+                if (progressInterval) clearInterval(progressInterval);
 
-        } catch (error) {
-            console.error('[Subtitle Gen] Error:', error);
-            iconSpan.textContent = '❌';
-            alert('❌ Error: ' + error.message);
-
-            setTimeout(() => {
-                button.disabled = false;
-                iconSpan.textContent = originalIcon;
-            }, 3000);
-        }
-    }
-
-    async function translateToKorean(sceneId, button, iconSpan) {
-        const originalIcon = iconSpan.textContent;
-
-        try {
-            button.disabled = true;
-            iconSpan.textContent = '⏳';
-
-            const img = new Image();
-            img.style.display = 'none';
-            img.src = `${API_URL}/translate/${sceneId}?t=${Date.now()}`;
-            document.body.appendChild(img);
-
-            setTimeout(() => {
-                if (img.parentNode) img.parentNode.removeChild(img);
-            }, 1000);
-
-            iconSpan.textContent = '🔄';
-            button.title = 'Translating...';
-
-            alert('✅ 한글 번역 대기열 추가!\n\nwatch_translations.py 스크립트를 실행하여 Claude Code로 번역하세요.');
-
-            setTimeout(() => {
-                button.disabled = false;
-                iconSpan.textContent = originalIcon;
-                button.title = 'Translate subtitles to Korean';
-            }, 3000);
+                progressInterval = setInterval(async () => {
+                    const shouldContinue = await pollProgress(sceneId, button, iconSpan);
+                    if (!shouldContinue) {
+                        clearInterval(progressInterval);
+                        progressInterval = null;
+                    }
+                }, 2000); // Poll every 2 seconds
+            }
 
         } catch (error) {
-            console.error('[Korean Translate] Error:', error);
+            console.error('[Subtitle Gen] ❌ Error:', error);
             iconSpan.textContent = '❌';
-            alert('❌ 번역 오류: ' + error.message);
+
+            const overlay = document.getElementById('subtitle-progress-overlay');
+            if (overlay) overlay.remove();
 
             setTimeout(() => {
                 button.disabled = false;
@@ -152,17 +313,26 @@
     }
 
     function init() {
-        setTimeout(addSubtitleButtons, 100);
-        setTimeout(addSubtitleButtons, 500);
-        setTimeout(addSubtitleButtons, 1000);
-        setTimeout(addSubtitleButtons, 2000);
+        // Try multiple times to catch dynamic content loading
+        setTimeout(addSubtitleButton, 100);
+        setTimeout(addSubtitleButton, 500);
+        setTimeout(addSubtitleButton, 1000);
+        setTimeout(addSubtitleButton, 2000);
 
+        // Monitor URL changes for SPA navigation
         let lastUrl = location.href;
         new MutationObserver(() => {
             const url = location.href;
             if (url !== lastUrl) {
                 lastUrl = url;
-                setTimeout(addSubtitleButtons, 500);
+
+                // Clear progress polling when leaving scene
+                if (progressInterval) {
+                    clearInterval(progressInterval);
+                    progressInterval = null;
+                }
+
+                setTimeout(addSubtitleButton, 500);
             }
         }).observe(document.body, {
             childList: true,
