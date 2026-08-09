@@ -1,0 +1,45 @@
+# APPNICENAME=Stash
+# APPDESCRIPTION=An organizer for your porn, written in Go
+# NOTE: Subtitle API runs on Windows host (not in Docker) for better performance
+services:
+  stash:
+    image: stashapp/stash:latest
+    container_name: stash
+    restart: unless-stopped
+    ## the container's port must be the same with the STASH_PORT in the environment section
+    ## NOTE: config.yml (mounted at /root/.stash) sets port: 9090 and overrides STASH_PORT
+    ports:
+      - "9090:9090"
+    ## If you intend to use stash's DLNA functionality uncomment the below network mode and comment out the above ports section
+    # network_mode: host
+    logging:
+      driver: "json-file"
+      options:
+        max-file: "10"
+        max-size: "2m"
+    environment:
+      - STASH_STASH=/data/
+      - STASH_GENERATED=/generated/
+      - STASH_METADATA=/metadata/
+      - STASH_CACHE=/cache/
+      ## Must match `port:` in docker/production/config/config.yml
+      - STASH_PORT=9090
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      ## Adjust below paths (the left part) to your liking.
+      ## E.g. you can change ./config:/root/.stash to ./stash:/root/.stash
+      ## The left part is the path on your host, the right part is the path in the stash container.
+
+      ## Keep configs, scrapers, and plugins here.
+      - ./docker/production/config:/root/.stash
+      ## Point this at your collection.
+      ## The left side is where your collection is on your host, the right side is where it will be in stash.
+      - D:/Util:/data
+      ## This is where your stash's metadata lives
+      - ./docker/production/metadata:/metadata
+      ## Any other cache content.
+      - ./docker/production/cache:/cache
+      ## Where to store binary blob data (scene covers, images)
+      - ./docker/production/blobs:/blobs
+      ## Where to store generated content (screenshots,previews,transcodes,sprites)
+      - ./docker/production/generated:/generated

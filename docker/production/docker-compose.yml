@@ -7,8 +7,9 @@ services:
     container_name: stash
     restart: unless-stopped
     ## the container's port must be the same with the STASH_PORT in the environment section
+    ## NOTE: superseded by the repo-root docker-compose.yml — kept in sync (port 9090)
     ports:
-      - "9999:9999"
+      - "9090:9090"
     ## If you intend to use stash's DLNA functionality uncomment the below network mode and comment out the above ports section
     # network_mode: host
     logging:
@@ -21,8 +22,8 @@ services:
       - STASH_GENERATED=/generated/
       - STASH_METADATA=/metadata/
       - STASH_CACHE=/cache/
-      ## Adjust below to change default port (9999)
-      - STASH_PORT=9999
+      ## Must match `port:` in config/config.yml
+      - STASH_PORT=9090
     volumes:
       - /etc/localtime:/etc/localtime:ro
       ## Adjust below paths (the left part) to your liking.
