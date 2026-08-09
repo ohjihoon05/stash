@@ -1,0 +1,9 @@
+# Subtitle API server (subtitle_api.py) + helper scripts (auto_tag_extractor.py)
+# Versions pinned to the environment verified working on 2026-08-09.
+flask==3.1.2
+flask-cors==6.0.1
+openai-whisper==20250625
+requests==2.32.3
+# openai-whisper pulls in torch; pinned here for reproducibility (CPU build is fine)
+torch==2.7.0
+numpy==2.2.6
